@@ -35,6 +35,14 @@ def _is_citation_only_spam(text: str, min_prose_words: int = 8) -> bool:
     return _prose_word_count(text) < min_prose_words
 
 
+def _is_truncated_answer(text: str, max_words: int = 12) -> bool:
+    """True when answer ends mid-word: last char is alphabetic and answer is very short."""
+    stripped = text.strip()
+    if not stripped:
+        return False
+    return stripped[-1].isalpha() and len(stripped.split()) < max_words
+
+
 def _format_context_block(context_docs: List[Dict[str, Any]], max_chars_per_doc: int) -> str:
     """Numbered passages without '[Doc n]' prefixes (reduces citation echoing)."""
     parts = []
@@ -213,7 +221,7 @@ def answer_question(
     )
     cleaned, hyg = apply_citation_hygiene(raw_answer, num_docs=len(docs))
 
-    if _is_citation_only_spam(cleaned):
+    if _is_citation_only_spam(cleaned) or _is_truncated_answer(cleaned):
         raw_answer = _run_generate(
             "primary+retry",
             max_new_tokens=160,
@@ -223,7 +231,7 @@ def answer_question(
         )
         cleaned, hyg = apply_citation_hygiene(raw_answer, num_docs=len(docs))
 
-    if _is_citation_only_spam(cleaned):
+    if _is_citation_only_spam(cleaned) or _is_truncated_answer(cleaned):
         raw_answer = _run_generate(
             "fallback-passage",
             prompt_builder=_build_fallback_prompt,
@@ -234,7 +242,7 @@ def answer_question(
         )
         cleaned, hyg = apply_citation_hygiene(raw_answer, num_docs=len(docs))
 
-    if _is_citation_only_spam(cleaned):
+    if _is_citation_only_spam(cleaned) or _is_truncated_answer(cleaned):
         raw_answer = _run_generate(
             "fallback-ungrounded",
             prompt_builder=_build_ungrounded_prompt,
@@ -257,11 +265,12 @@ def answer_question(
             "were retrieved."
         )
         debug["citation_spam_blocked"] = False
-    elif _is_citation_only_spam(cleaned):
+    elif _is_citation_only_spam(cleaned) or _is_truncated_answer(cleaned):
         cleaned = (
-            "**The model did not return usable prose** (only citation markers). "
-            "Try again, use a shorter question, or run on a **GPU** / larger model "
-            "(`flan-t5-large`). Retrieved sources are still listed below."
+            "**The model did not return usable prose** (only citation markers or a "
+            "truncated fragment). Try again, use a shorter question, or run on a "
+            "**GPU** / larger model (`flan-t5-large`). "
+            "Retrieved sources are still listed below."
         )
         debug["citation_spam_blocked"] = True
     else:
